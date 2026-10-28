@@ -1,0 +1,14 @@
+<component name="InspectionProjectProfileManager">
+  <profile version="1.0">
+    <option name="myName" value="Project Default" />
+    <inspection_tool class="GoDfaErrorMayBeNotNil" enabled="true" level="WARNING" enabled_by_default="true">
+      <methods>
+        <method importPath="novel_platform/svc_content/kitex_gen/svc_content/contentservice" receiver="Client" name="GetAuthorBooks" />
+        <method importPath="novel_platform/svc_content/kitex_gen/svc_content/contentservice" receiver="Client" name="UpdateBookInfoDesc" />
+        <method importPath="novel_platform/svc_user/kitex_gen/svc_user/svcuserservice" receiver="Client" name="UpdateUserInfo" />
+        <method importPath="novel_platform/svc_content/kitex_gen/svc_content/contentservice" receiver="Client" name="SearchBooks" />
+        <method importPath="novel_platform/faas_generate_picture/kitex_gen/faas_generate_picture/generatepictureservice" receiver="Client" name="GeneratePicProgress" />
+      </methods>
+    </inspection_tool>
+  </profile>
+</component>

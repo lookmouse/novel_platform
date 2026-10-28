@@ -1,0 +1,496 @@
+
+<!DOCTYPE html>
+<html>
+	<head>
+		<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+		<title>service: Go Coverage Report</title>
+		<style>
+			body {
+				background: black;
+				color: rgb(80, 80, 80);
+			}
+			body, pre, #legend span {
+				font-family: Menlo, monospace;
+				font-weight: bold;
+			}
+			#topbar {
+				background: black;
+				position: fixed;
+				top: 0; left: 0; right: 0;
+				height: 42px;
+				border-bottom: 1px solid rgb(80, 80, 80);
+			}
+			#content {
+				margin-top: 50px;
+			}
+			#nav, #legend {
+				float: left;
+				margin-left: 10px;
+			}
+			#legend {
+				margin-top: 12px;
+			}
+			#nav {
+				margin-top: 10px;
+			}
+			#legend span {
+				margin: 0 5px;
+			}
+			.cov0 { color: rgb(192, 0, 0) }
+.cov1 { color: rgb(128, 128, 128) }
+.cov2 { color: rgb(116, 140, 131) }
+.cov3 { color: rgb(104, 152, 134) }
+.cov4 { color: rgb(92, 164, 137) }
+.cov5 { color: rgb(80, 176, 140) }
+.cov6 { color: rgb(68, 188, 143) }
+.cov7 { color: rgb(56, 200, 146) }
+.cov8 { color: rgb(44, 212, 149) }
+.cov9 { color: rgb(32, 224, 152) }
+.cov10 { color: rgb(20, 236, 155) }
+
+		</style>
+	</head>
+	<body>
+		<div id="topbar">
+			<div id="nav">
+				<select id="files">
+				
+				<option value="file0">novel_platform/svc_user/service/favorite.go (100.0%)</option>
+				
+				<option value="file1">novel_platform/svc_user/service/login_user.go (100.0%)</option>
+				
+				<option value="file2">novel_platform/svc_user/service/notification.go (100.0%)</option>
+				
+				<option value="file3">novel_platform/svc_user/service/notification_strategy.go (100.0%)</option>
+				
+				<option value="file4">novel_platform/svc_user/service/register_user.go (76.9%)</option>
+				
+				<option value="file5">novel_platform/svc_user/service/service.go (0.0%)</option>
+				
+				<option value="file6">novel_platform/svc_user/service/update_user.go (87.5%)</option>
+				
+				</select>
+			</div>
+			<div id="legend">
+				<span>not tracked</span>
+			
+				<span class="cov0">no coverage</span>
+				<span class="cov1">low coverage</span>
+				<span class="cov2">*</span>
+				<span class="cov3">*</span>
+				<span class="cov4">*</span>
+				<span class="cov5">*</span>
+				<span class="cov6">*</span>
+				<span class="cov7">*</span>
+				<span class="cov8">*</span>
+				<span class="cov9">*</span>
+				<span class="cov10">high coverage</span>
+			
+			</div>
+		</div>
+		<div id="content">
+		
+		<pre class="file" id="file0" style="display: none">package service
+
+import (
+        "context"
+        "novel_platform/svc_user/model"
+)
+
+func (s *service) CheckFavorite(ctx context.Context, bookId, userId int64) (bool, error) <span class="cov10" title="3">{
+        favorite, err := s.dal.GetFavorite(ctx, bookId, userId)
+        if err != nil </span><span class="cov1" title="1">{
+                return false, err
+        }</span>
+        <span class="cov6" title="2">if favorite == nil </span><span class="cov1" title="1">{
+                return false, nil
+        }</span>
+        <span class="cov1" title="1">return true, nil</span>
+}
+
+func (s *service) DeleteFavorite(ctx context.Context, bookId, userId int64) error <span class="cov6" title="2">{
+        err := s.dal.DeleteFavorite(ctx, bookId, userId)
+        return err
+}</span>
+
+func (s *service) AddNewFavorite(ctx context.Context, bookId, userId int64) error <span class="cov6" title="2">{
+        favorite := &amp;model.Favorite{
+                BookId: bookId,
+                UserID: userId,
+        }
+        err := s.dal.AddNewFavorite(ctx, favorite)
+        return err
+}</span>
+
+func (s *service) GetFavoriteBookIds(ctx context.Context, userId int64, pageIndex, pageSize int32) ([]int64, int64, error) <span class="cov6" title="2">{
+        bookIds, total, err := s.dal.GetFavoriteBookIds(ctx, userId, pageIndex, pageSize)
+        if err != nil </span><span class="cov1" title="1">{
+                return nil, total, err
+        }</span>
+        <span class="cov1" title="1">return bookIds, total, nil</span>
+}
+</pre>
+		
+		<pre class="file" id="file1" style="display: none">package service
+
+import (
+        "context"
+        "errors"
+        "fmt"
+        "novel_platform/pkg/utils"
+        "novel_platform/svc_user/kitex_gen/svc_user"
+        "novel_platform/svc_user/model"
+        "strconv"
+
+        "github.com/bytedance/gopkg/util/logger"
+        "golang.org/x/crypto/bcrypt"
+)
+
+func (s *service) UserLogin(ctx context.Context, req *svc_user.UserLoginRequest) (resp *svc_user.UserLoginResponse, err error) <span class="cov10" title="3">{
+        // 1. 构造查询条件
+        queryUser := &amp;model.User{
+                Email: req.Email,
+        }
+
+        // 2. ✅ 调用 DAL 层，查出数据库里那个用户的完整信息
+        dbUser, err := s.dal.LoginUser(ctx, queryUser)
+        if err != nil </span><span class="cov1" title="1">{
+                // 如果报错（例如记录未找到），说明用户不存在
+                logger.CtxInfof(ctx, "用户不存在，err: %v", err.Error())
+                return nil, fmt.Errorf("用户不存在: %v", err)
+        }</span>
+
+        // --- ⭐ 3. 核心步骤：密码比对 ⭐ ---
+        // CompareHashAndPassword 接收两个参数：
+        // 参数1: 数据库里存的哈希值 (dbUser.Password)
+        // 参数2: 用户刚才输入的明文密码 (req.Password)
+        <span class="cov6" title="2">err = bcrypt.CompareHashAndPassword([]byte(dbUser.Password), []byte(req.Password))
+        if err != nil </span><span class="cov1" title="1">{
+                return nil, errors.New("账号或密码错误")
+        }</span>
+        // 4. 登录成功，生成 Token 并返回
+        <span class="cov1" title="1">token, _ := utils.GenerateToken(strconv.FormatInt(dbUser.ID, 10), dbUser.Name, string(dbUser.Type))
+
+        return &amp;svc_user.UserLoginResponse{
+                UserInfo: &amp;svc_user.UserInfo{
+                        UserId: strconv.FormatInt(dbUser.ID, 10),
+                        Name:   dbUser.Name,
+                        Email:  dbUser.Email,
+                        Type:   string(dbUser.Type),
+                },
+                AccessToken: &amp;token,
+        }, nil</span>
+}
+</pre>
+		
+		<pre class="file" id="file2" style="display: none">package service
+
+import (
+        "context"
+        "fmt"
+        "novel_platform/svc_user/model"
+
+        "github.com/cloudwego/kitex/pkg/klog"
+)
+
+func (s *service) CreateNewNotification(ctx context.Context, auditResult *model.AuditResult) error <span class="cov10" title="3">{
+        strategy, err := GetStrategy(auditResult.TaskType)
+        if err != nil </span><span class="cov1" title="1">{
+                klog.CtxErrorf(ctx, "GetStrategy err: %v", err)
+                return err
+        }</span>
+        <span class="cov6" title="2">notification := &amp;model.Notification{
+                UserID:  auditResult.UserID,
+                Type:    auditResult.TaskType,
+                Title:   strategy.GetTitle(),
+                Content: strategy.GetContent(auditResult),
+        }
+        err = s.dal.CreateNewNotification(ctx, notification)
+        if err != nil </span><span class="cov1" title="1">{
+                //后续可增加报警提示措施——通知管理员手动发送通知
+                klog.CtxInfof(ctx, "CreateNewNotification err:%v", err)
+                return err
+        }</span>
+        <span class="cov1" title="1">return nil</span>
+}
+
+func (s *service) GetNotifications(ctx context.Context, userId int64) ([]*model.Notification, int64, error) <span class="cov6" title="2">{
+        var unreadNum int64
+        notifications, err := s.dal.GetNotifications(ctx, userId)
+        if err != nil </span><span class="cov1" title="1">{
+                err = fmt.Errorf("GetNotifications err:%v", err)
+                return nil, 0, err
+        }</span>
+        <span class="cov1" title="1">for _, notification := range notifications </span><span class="cov6" title="2">{
+                if notification.IsRead == 0 </span><span class="cov1" title="1">{
+                        unreadNum++
+                }</span>
+        }
+        <span class="cov1" title="1">return notifications, unreadNum, nil</span>
+}
+func (s *service) ReadNotifications(ctx context.Context, notifications []int64) error <span class="cov6" title="2">{
+        err := s.dal.ReadNotifications(ctx, notifications)
+        if err != nil </span><span class="cov1" title="1">{
+                err = fmt.Errorf("ReadNotifications err:%v; involved notificationIds:%v", err, notifications)
+        }</span>
+        <span class="cov6" title="2">return err</span>
+}
+</pre>
+		
+		<pre class="file" id="file3" style="display: none">package service
+
+import (
+        "fmt"
+        "novel_platform/svc_user/model"
+        "strconv"
+)
+
+// NotificationStrategy 定义通知生成的策略接口
+type NotificationStrategy interface {
+        // GetTitle 获取通知标题
+        GetTitle() string
+        // GetContent 根据审核结果生成具体内容
+        GetContent(auditResult *model.AuditResult) string
+}
+
+// 策略注册表
+var notificationStrategies = map[int8]NotificationStrategy{
+        1:  &amp;NewBookStrategy{}, // 1是新书创建
+        11: &amp;NewVolumeStrategy{},
+        21: &amp;NewChapterStrategy{},
+        4:  &amp;UpdateBookStrategy{},
+        14: &amp;UpdateVolumeStrategy{},
+        24: &amp;UpdateChapterStrategy{},
+}
+
+func GetStrategy(taskType int8) (NotificationStrategy, error) <span class="cov10" title="10">{
+        if strategy, ok := notificationStrategies[taskType]; ok </span><span class="cov9" title="8">{
+                return strategy, nil
+        }</span>
+        <span class="cov3" title="2">return nil, fmt.Errorf("unknown task type: %d", taskType)</span>
+}
+
+// --- 公共的格式化辅助函数 (避免代码重复) ---
+func formatContent(actionName string, res *model.AuditResult) string <span class="cov10" title="10">{
+        prefix := "尊敬的用户，您好！"
+        taskIdStr := strconv.FormatInt(res.ID, 10)
+
+        if res.Result == 1 </span><span class="cov9" title="9">{
+                return fmt.Sprintf("%s恭喜您，您提交的%s(任务id为:%s), 已经审核通过~期待您创造出更多有价值的内容~~",
+                        prefix, actionName, taskIdStr)
+        }</span>
+        // 拒绝
+        <span class="cov1" title="1">return fmt.Sprintf("%s很抱歉，您提交的%s(任务id为:%s), 未能通过审核，失败原因为:%v。相信您稍稍修改后，一定会审核通过的~~",
+                prefix, actionName, taskIdStr, res.RejectedReason)</span>
+}
+
+// --- 策略 1: 新书创建 ---
+type NewBookStrategy struct{}
+
+func (s *NewBookStrategy) GetTitle() string <span class="cov5" title="3">{
+        return "新书创建审核结果通知"
+}</span>
+
+func (s *NewBookStrategy) GetContent(res *model.AuditResult) string <span class="cov5" title="3">{
+        actionName := "新书入库任务"
+        return formatContent(actionName, res)
+}</span>
+
+type NewVolumeStrategy struct{}
+
+func (s *NewVolumeStrategy) GetTitle() string <span class="cov1" title="1">{
+        return "新卷创建审核结果通知"
+}</span>
+func (s *NewVolumeStrategy) GetContent(res *model.AuditResult) string <span class="cov1" title="1">{
+        actionName := "新卷入库任务"
+        return formatContent(actionName, res)
+}</span>
+
+type NewChapterStrategy struct{}
+
+func (s *NewChapterStrategy) GetTitle() string <span class="cov1" title="1">{
+        return "新章创建审核结果通知"
+}</span>
+func (s *NewChapterStrategy) GetContent(res *model.AuditResult) string <span class="cov1" title="1">{
+        actionName := "新章入库任务"
+        return formatContent(actionName, res)
+}</span>
+
+type UpdateBookStrategy struct{}
+
+func (s *UpdateBookStrategy) GetTitle() string <span class="cov1" title="1">{
+        return "书籍修改审核结果通知"
+}</span>
+
+func (s *UpdateBookStrategy) GetContent(res *model.AuditResult) string <span class="cov1" title="1">{
+        actionName := "书籍信息修改任务"
+        return formatContent(actionName, res)
+}</span>
+
+type UpdateVolumeStrategy struct{}
+
+func (s *UpdateVolumeStrategy) GetTitle() string <span class="cov1" title="1">{
+        return "卷修改审核结果通知"
+}</span>
+
+func (s *UpdateVolumeStrategy) GetContent(res *model.AuditResult) string <span class="cov1" title="1">{
+        actionName := "卷信息修改任务"
+        return formatContent(actionName, res)
+}</span>
+
+type UpdateChapterStrategy struct{}
+
+func (s *UpdateChapterStrategy) GetTitle() string <span class="cov1" title="1">{
+        return "章节修改审核结果通知"
+}</span>
+
+func (s *UpdateChapterStrategy) GetContent(res *model.AuditResult) string <span class="cov1" title="1">{
+        actionName := "章节内容修改任务"
+        return formatContent(actionName, res)
+}</span>
+</pre>
+		
+		<pre class="file" id="file4" style="display: none">package service
+
+import (
+        "context"
+        "fmt"
+        "novel_platform/pkg/utils"
+        "novel_platform/svc_user/kitex_gen/common"
+        "novel_platform/svc_user/kitex_gen/svc_user"
+        "novel_platform/svc_user/model"
+        "strconv"
+
+        "github.com/cloudwego/kitex/tool/internal_pkg/log"
+        "golang.org/x/crypto/bcrypt"
+)
+
+func (s *service) UserRegister(ctx context.Context, req *svc_user.UserRegisterRequest) (resp *svc_user.UserRegisterResponse, err error) <span class="cov10" title="2">{
+        // --- ⭐ 2. 核心步骤：密码哈希 ⭐ ---
+        // GenerateFromPassword 接收两个参数：
+        // 1. 原始密码的 byte 切片
+        // 2. cost (计算成本)，通常使用默认值 bcrypt.DefaultCost (10)
+        hashedPasswordBytes, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, fmt.Errorf("密码加密失败: %v", err)
+        }</span>
+        // 将 []byte 转回 string，这就是我们要存入数据库的“乱码”
+        <span class="cov10" title="2">hashedPassword := string(hashedPasswordBytes)
+        user := &amp;model.User{
+                Name:     req.UserName,
+                Email:    req.Email,
+                Password: hashedPassword,
+                Type:     model.UserType(req.Type),
+        }
+        if user, err = s.dal.RegisterUser(ctx, user); err != nil </span><span class="cov1" title="1">{
+                return nil, err
+        }</span>
+        <span class="cov1" title="1">token, err := utils.GenerateToken(strconv.FormatInt(user.ID, 10), user.Name, string(user.Type))
+        if err != nil </span><span class="cov0" title="0">{
+                log.Infof("获取登录token失败,err:%v", err)
+                return nil, err
+        }</span>
+        <span class="cov1" title="1">userInfo := &amp;svc_user.UserInfo{
+                UserId: strconv.FormatInt(user.ID, 10),
+                Name:   user.Name,
+                Email:  user.Email,
+                Type:   string(user.Type),
+        }
+        return &amp;svc_user.UserRegisterResponse{
+                UserInfo:    userInfo,
+                AccessToken: &amp;token,
+                Base: &amp;common.Base{
+                        StatusCode: 200,
+                        Message:    "success",
+                },
+        }, nil</span>
+}
+</pre>
+		
+		<pre class="file" id="file5" style="display: none">package service
+
+import (
+        "context"
+        "novel_platform/svc_user/dal"
+        "novel_platform/svc_user/kitex_gen/svc_user"
+        "novel_platform/svc_user/model"
+)
+
+// UserService 是业务逻辑的“容器”
+type service struct {
+        dal dal.Dal
+}
+
+type Service interface {
+        UserRegister(ctx context.Context, req *svc_user.UserRegisterRequest) (resp *svc_user.UserRegisterResponse, err error)
+        UserLogin(ctx context.Context, req *svc_user.UserLoginRequest) (resp *svc_user.UserLoginResponse, err error)
+        UpdateUserInfo(ctx context.Context, req *svc_user.UpdateUserInfoRequest) error
+        CheckFavorite(ctx context.Context, bookId, userId int64) (isFavorite bool, err error)
+        DeleteFavorite(ctx context.Context, bookId, userId int64) error
+        AddNewFavorite(ctx context.Context, bookId, userId int64) error
+        GetFavoriteBookIds(ctx context.Context, userId int64, pageIndex, pageSize int32) ([]int64, int64, error)
+        CreateNewNotification(ctx context.Context, auditResult *model.AuditResult) error
+        GetNotifications(ctx context.Context, userId int64) ([]*model.Notification, int64, error)
+        ReadNotifications(ctx context.Context, notifications []int64) error
+}
+
+func Init(d dal.Dal) Service <span class="cov0" title="0">{
+        return &amp;service{dal: d}
+}</span>
+</pre>
+		
+		<pre class="file" id="file6" style="display: none">package service
+
+import (
+        "context"
+        "fmt"
+        "novel_platform/svc_user/kitex_gen/svc_user"
+
+        "golang.org/x/crypto/bcrypt"
+)
+
+func (s *service) UpdateUserInfo(ctx context.Context, req *svc_user.UpdateUserInfoRequest) error <span class="cov10" title="2">{
+        hashedPasswordBytes, err := bcrypt.GenerateFromPassword([]byte(req.GetNewPassword_()), bcrypt.DefaultCost)
+        if err != nil </span><span class="cov0" title="0">{
+                return fmt.Errorf("密码加密失败: %v", err)
+        }</span>
+        // 将 []byte 转回 string，这就是我们要存入数据库的“乱码”
+        <span class="cov10" title="2">hashedPassword := string(hashedPasswordBytes)
+        err = s.dal.UpdateUserInfo(ctx, req.GetNewName_(), hashedPassword, req.GetUserId())
+        if err != nil </span><span class="cov1" title="1">{
+                return err
+        }</span>
+        <span class="cov1" title="1">return nil</span>
+}
+</pre>
+		
+		</div>
+	</body>
+	<script>
+	(function() {
+		var files = document.getElementById('files');
+		var visible;
+		files.addEventListener('change', onChange, false);
+		function select(part) {
+			if (visible)
+				visible.style.display = 'none';
+			visible = document.getElementById(part);
+			if (!visible)
+				return;
+			files.value = part;
+			visible.style.display = 'block';
+			location.hash = part;
+		}
+		function onChange() {
+			select(files.value);
+			window.scrollTo(0, 0);
+		}
+		if (location.hash != "") {
+			select(location.hash.substr(1));
+		}
+		if (!visible) {
+			select("file0");
+		}
+	})();
+	</script>
+</html>

@@ -1,0 +1,142 @@
+services:
+  svc_user:
+    build:
+      context: .
+      dockerfile: services/svc_user/Dockerfile
+    restart: always
+    depends_on:                          # ⭐ 确保在mysql-db启动之后再启动
+      - mysql-db
+    environment:                         # ⭐ 注入环境变量
+      - DB_HOST=mysql-db                 # 主机名就是服务名，不是localhost!
+      - DB_PORT=3306
+      - DB_USER=lookmouse
+      - DB_PASSWORD=chester7.20
+      - DB_NAME=novel_platform_user
+    ports:
+      - "8888:8888"
+
+  svc_content:
+    build:
+      context: .
+      dockerfile: services/svc_content/Dockerfile
+    restart: always
+    depends_on:                          # ⭐ 确保在mysql-db启动之后再启动
+      - mysql-db
+      - mongo-db
+    environment:                         # ⭐ 注入环境变量
+      - DB_HOST=mysql-db                 # 主机名就是服务名，不是localhost!
+      - DB_PORT=3306
+      - DB_USER=lookmouse
+      - DB_PASSWORD=chester7.20
+      - DB_NAME=novel_platform_content
+
+      - MONGO_HOST=mongo-db
+      - MONGO_PORT=27017
+      - MONGO_USER=lookmouse       # 必须与 mongo-db 服务配置一致
+      - MONGO_PASSWORD=chester7.20 # 必须与 mongo-db 服务配置一致
+      - MONGO_DB_NAME=novel_platform # 指定您要使用的数据库名
+    ports:
+      - "8889:8888"
+
+  svc_audit:
+    build:
+      context: .
+      dockerfile: services/svc_audit/Dockerfile
+    restart: always
+    depends_on:                          # ⭐ 确保在mysql-db启动之后再启动
+      - mysql-db
+    env_file:
+      - secret_value.env
+    environment:                         # ⭐ 注入环境变量
+      - DB_HOST=mysql-db                 # 主机名就是服务名，不是localhost!
+      - DB_PORT=3306
+      - DB_USER=lookmouse
+      - DB_PASSWORD=chester7.20
+      - DB_NAME=novel_platform_audit
+    ports:
+      - "8890:8888"
+
+  faas_translate:
+    build:
+      context: .
+      dockerfile: services/faas_translate/Dockerfile
+    restart: always
+    env_file:
+      - secret_value.env
+    ports:
+      - "8891:8888"
+
+  faas_generate_picture:
+    build:
+      context: .
+      dockerfile: services/faas_generate_picture/Dockerfile
+    restart: always
+    env_file:
+      - secret_value.env
+    ports:
+      - "8892:8888"
+  bff_user:
+    build:
+      context: .
+      dockerfile: services/bff_user/Dockerfile
+    restart: always
+    volumes:
+      - ./web/novel_platform/public/book_cover:/app/web/novel_platform/public/book_cover
+    depends_on:
+      - mysql-db
+    environment:
+      - DB_Host=mysql-db
+      - DB_PORT=3306
+      - DB_USER=lookmouse
+      - DB_PASSWORD=chester7.20
+      - DB_NAME=novel_platform
+      - SVC_USER_ADDR=svc_user:8888
+      - SVC_CONTENT_ADDR=svc_content:8888
+      - SVC_AUDIT_ADDR=svc_audit:8888
+      - FAAS_TRANSLATE_ADDR=faas_translate:8888
+      - FAAS_GENERATE_PICTURE_ADDR=faas_generate_picture:8888
+    ports:
+      - "8080:8080"
+
+  # --- 添加MySQL服务 ---
+  mysql-db:
+    image: mysql:8.0                     # 使用官方的MySQL 8.0镜像
+    container_name: mysql-db             # 给容器起个名字
+    restart: always                      # 容器退出后总是自动重启
+    environment:                         # 设置环境变量，用于初始化数据库
+      MYSQL_ROOT_PASSWORD: chester7.20  # 设置root用户的密码
+      MYSQL_DATABASE: novel_platform     # 自动创建一个名为 novel_platform 的数据库
+      MYSQL_USER: lookmouse                 # 创建一个新用户
+      MYSQL_PASSWORD: chester7.20         # 设置新用户的密码
+    ports:
+      # 将容器的3306端口映射到您电脑的3306端口
+      - "3306:3306"
+    volumes:
+      # 将数据库数据持久化到本地，防止容器删除后数据丢失
+      - ./database/mysql:/var/lib/mysql
+      # 🟢 新增：挂载初始化脚本到特定目录，MySQL启动时会自动执行
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql
+      
+  # --- 添加 MongoDB 服务 ---
+  mongo-db:
+    image: mongo:latest  # 使用最新的社区版镜像
+    container_name: mongo-db
+    restart: always
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: lookmouse
+      MONGO_INITDB_ROOT_PASSWORD: chester7.20
+    ports:
+      - "27017:27017" # MongoDB 的默认端口
+    volumes:
+      - ./database/mongo:/data/db # 数据持久化
+
+  rabbitmq:
+    image: rabbitmq:3.12-management
+    container_name: rabbitmq
+    restart: always
+    ports:
+      - "5672:5672"   # 服务通信端口
+      - "15672:15672" # 管理后台端口 (http://localhost:15672)
+    environment:
+      RABBITMQ_DEFAULT_USER: lookmouse
+      RABBITMQ_DEFAULT_PASS: 1183096460

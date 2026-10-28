@@ -1,0 +1,19 @@
+# 忽略所有数据库数据
+database/
+
+# 忽略所有前端代码（后端构建不需要）
+web/
+
+# 忽略Git的版本控制历史
+.git/
+
+# 忽略IDE的配置文件
+.vscode/
+.idea/
+
+# 忽略文档
+*.md
+
+# 忽略Docker本身的文件
+.dockerignore
+docker-compose.yml

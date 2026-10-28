@@ -1,0 +1,8 @@
+/database/mysql/
+/database/mongo/
+/web/novel_platform/public/book_cover
+*.env
+/performance
+/tmp_thesis_format
+/jmeter.log
+/tools
