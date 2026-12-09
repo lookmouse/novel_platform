@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -16,8 +17,8 @@ import (
 )
 
 const (
-	defaultBaseURL        = "https://api.deepseek.com"
-	defaultAuditModel     = "deepseek-chat"
+	legacyDeepSeekBaseURL = "https://api.deepseek.com"
+	legacyDeepSeekModel   = "deepseek-chat"
 	defaultTimeoutSeconds = 45
 )
 
@@ -25,44 +26,50 @@ type semanticModerator interface {
 	Review(ctx context.Context, task *model.AuditTask, rules []model.AuditRule) (*model.AuditDecision, error)
 }
 
-type arkAuditConfig struct {
+type auditModelConfig struct {
 	APIKey  string
 	BaseURL string
 	Model   string
+	Stream  bool
 	Timeout time.Duration
 }
 
-type arkModerator struct {
-	cfg        arkAuditConfig
+type chatCompletionModerator struct {
+	cfg        auditModelConfig
 	httpClient *http.Client
 }
 
-type arkChatCompletionRequest struct {
-	Model          string                     `json:"model"`
-	Temperature    float64                    `json:"temperature,omitempty"`
-	Messages       []arkChatCompletionMessage `json:"messages"`
-	ResponseFormat *arkResponseFormat         `json:"response_format,omitempty"`
+type chatCompletionRequest struct {
+	Model          string                  `json:"model"`
+	Stream         bool                    `json:"stream,omitempty"`
+	Temperature    float64                 `json:"temperature,omitempty"`
+	Messages       []chatCompletionMessage `json:"messages"`
+	ResponseFormat *chatResponseFormat     `json:"response_format,omitempty"`
 }
 
-type arkChatCompletionMessage struct {
+type chatCompletionMessage struct {
 	Role    string `json:"role"`
 	Content string `json:"content"`
 }
 
-type arkResponseFormat struct {
+type chatResponseFormat struct {
 	Type string `json:"type"`
 }
 
-type arkChatCompletionResponse struct {
+type chatCompletionResponse struct {
 	Error *struct {
 		Message string `json:"message"`
 		Type    string `json:"type"`
 	} `json:"error"`
 	Choices []struct {
+		Index   int `json:"index"`
 		Message struct {
 			Role    string          `json:"role"`
 			Content json.RawMessage `json:"content"`
 		} `json:"message"`
+		Delta struct {
+			Content string `json:"content"`
+		} `json:"delta"`
 		FinishReason string `json:"finish_reason"`
 	} `json:"choices"`
 }
@@ -75,8 +82,8 @@ type moderationResponsePayload struct {
 }
 
 func newSemanticModeratorFromEnv() semanticModerator {
-	cfg := loadArkAuditConfigFromEnv()
-	return &arkModerator{
+	cfg := loadAuditModelConfigFromEnv()
+	return &chatCompletionModerator{
 		cfg: cfg,
 		httpClient: &http.Client{
 			Timeout: cfg.Timeout,
@@ -84,20 +91,30 @@ func newSemanticModeratorFromEnv() semanticModerator {
 	}
 }
 
-func loadArkAuditConfigFromEnv() arkAuditConfig {
-	return arkAuditConfig{
-		APIKey:  firstNonEmptyEnv("DEEPSEEK_API_KEY", "ARK_API_KEY"),
-		BaseURL: strings.TrimRight(envOrDefaultKeys(defaultBaseURL, "DEEPSEEK_BASE_URL", "ARK_BASE_URL"), "/"),
-		Model:   envOrDefaultKeys(defaultAuditModel, "DEEPSEEK_AUDIT_MODEL", "ARK_AUDIT_MODEL"),
-		Timeout: loadAuditTimeoutFromEnv(),
+func loadAuditModelConfigFromEnv() auditModelConfig {
+	stream, _ := strconv.ParseBool(firstNonEmptyEnv("AUDIT_STREAM"))
+	cfg := auditModelConfig{
+		APIKey:  firstNonEmptyEnv("AUDIT_API_KEY"),
+		BaseURL: firstNonEmptyEnv("AUDIT_BASE_URL"),
+		Model:   firstNonEmptyEnv("AUDIT_MODEL"),
+		Stream:  stream,
 	}
+	timeout := firstNonEmptyEnv("AUDIT_TIMEOUT_SECONDS")
+	// An explicit configuration must use one provider for all three fields.
+	if cfg.APIKey == "" && cfg.BaseURL == "" && cfg.Model == "" {
+		cfg.APIKey = firstNonEmptyEnv("DEEPSEEK_API_KEY", "ARK_API_KEY")
+		cfg.BaseURL = envOrDefaultKeys(legacyDeepSeekBaseURL, "DEEPSEEK_BASE_URL", "ARK_BASE_URL")
+		cfg.Model = envOrDefaultKeys(legacyDeepSeekModel, "DEEPSEEK_AUDIT_MODEL", "ARK_AUDIT_MODEL")
+		if timeout == "" {
+			timeout = firstNonEmptyEnv("DEEPSEEK_AUDIT_TIMEOUT_SECONDS", "ARK_AUDIT_TIMEOUT_SECONDS")
+		}
+	}
+	cfg.BaseURL = strings.TrimRight(cfg.BaseURL, "/")
+	cfg.Timeout = parseAuditTimeout(timeout)
+	return cfg
 }
 
-func loadAuditTimeoutFromEnv() time.Duration {
-	value := firstNonEmptyEnv("DEEPSEEK_AUDIT_TIMEOUT_SECONDS", "ARK_AUDIT_TIMEOUT_SECONDS")
-	if value == "" {
-		return defaultTimeoutSeconds * time.Second
-	}
+func parseAuditTimeout(value string) time.Duration {
 	seconds, err := strconv.Atoi(value)
 	if err != nil || seconds <= 0 {
 		return defaultTimeoutSeconds * time.Second
@@ -121,9 +138,14 @@ func envOrDefaultKeys(defaultValue string, keys ...string) string {
 	return defaultValue
 }
 
-func (m *arkModerator) Review(ctx context.Context, task *model.AuditTask, rules []model.AuditRule) (*model.AuditDecision, error) {
-	if strings.TrimSpace(m.cfg.APIKey) == "" {
-		return nil, errors.New("DEEPSEEK_API_KEY/ARK_API_KEY 未配置，无法执行模型语义审核")
+func (m *chatCompletionModerator) Review(ctx context.Context, task *model.AuditTask, rules []model.AuditRule) (*model.AuditDecision, error) {
+	switch {
+	case m.cfg.APIKey == "":
+		return nil, errors.New("审核 API 密钥未配置，请填写 AUDIT_API_KEY")
+	case m.cfg.BaseURL == "":
+		return nil, errors.New("审核 API 地址未配置，请填写 AUDIT_BASE_URL")
+	case m.cfg.Model == "":
+		return nil, errors.New("审核模型未配置，请填写 AUDIT_MODEL")
 	}
 	payload, err := m.doReview(ctx, task, rules)
 	if err != nil {
@@ -147,15 +169,16 @@ func (m *arkModerator) Review(ctx context.Context, task *model.AuditTask, rules 
 	}, nil
 }
 
-func (m *arkModerator) doReview(ctx context.Context, task *model.AuditTask, rules []model.AuditRule) (*moderationResponsePayload, error) {
-	requestBody := arkChatCompletionRequest{
+func (m *chatCompletionModerator) doReview(ctx context.Context, task *model.AuditTask, rules []model.AuditRule) (*moderationResponsePayload, error) {
+	requestBody := chatCompletionRequest{
 		Model:       m.cfg.Model,
+		Stream:      m.cfg.Stream,
 		Temperature: 0.1,
-		Messages: []arkChatCompletionMessage{
+		Messages: []chatCompletionMessage{
 			{Role: "system", Content: buildModerationInstructions()},
 			{Role: "user", Content: buildModerationPrompt(task, rules)},
 		},
-		ResponseFormat: &arkResponseFormat{Type: "json_object"},
+		ResponseFormat: &chatResponseFormat{Type: "json_object"},
 	}
 	rawBody, err := json.Marshal(requestBody)
 	if err != nil {
@@ -168,6 +191,9 @@ func (m *arkModerator) doReview(ctx context.Context, task *model.AuditTask, rule
 	}
 	req.Header.Set("Authorization", "Bearer "+m.cfg.APIKey)
 	req.Header.Set("Content-Type", "application/json")
+	if m.cfg.Stream {
+		req.Header.Set("Accept", "text/event-stream")
+	}
 
 	resp, err := m.httpClient.Do(req)
 	if err != nil {
@@ -175,19 +201,7 @@ func (m *arkModerator) doReview(ctx context.Context, task *model.AuditTask, rule
 	}
 	defer resp.Body.Close()
 
-	respBody, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode >= http.StatusBadRequest {
-		return nil, fmt.Errorf("审核模型请求失败: status=%d body=%s", resp.StatusCode, compactJSONForLog(respBody))
-	}
-
-	var response arkChatCompletionResponse
-	if err = json.Unmarshal(respBody, &response); err != nil {
-		return nil, fmt.Errorf("解析审核模型响应失败: %w", err)
-	}
-	outputText, err := extractChatCompletionText(respBody, response)
+	outputText, err := readChatCompletionResponse(resp, m.cfg.Stream)
 	if err != nil {
 		return nil, err
 	}
@@ -201,6 +215,80 @@ func (m *arkModerator) doReview(ctx context.Context, task *model.AuditTask, rule
 		return nil, fmt.Errorf("模型审核结论非法: %s", payload.Decision)
 	}
 	return &payload, nil
+}
+
+func readChatCompletionResponse(resp *http.Response, stream bool) (string, error) {
+	if stream && resp.StatusCode < http.StatusBadRequest {
+		return readChatCompletionStream(resp.Body)
+	}
+
+	respBody, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return "", err
+	}
+	if resp.StatusCode >= http.StatusBadRequest {
+		return "", fmt.Errorf("审核模型请求失败: status=%d body=%s", resp.StatusCode, compactJSONForLog(respBody))
+	}
+
+	var response chatCompletionResponse
+	if err = json.Unmarshal(respBody, &response); err != nil {
+		return "", fmt.Errorf("解析审核模型响应失败: %w", err)
+	}
+	return extractChatCompletionText(respBody, response)
+}
+
+func readChatCompletionStream(body io.Reader) (string, error) {
+	scanner := bufio.NewScanner(body)
+	scanner.Buffer(make([]byte, 4096), 1<<20)
+	var output strings.Builder
+	var eventLines []string
+	finished := false
+	for scanner.Scan() {
+		line := scanner.Text()
+		if data, ok := strings.CutPrefix(line, "data:"); ok {
+			eventLines = append(eventLines, strings.TrimPrefix(data, " "))
+			continue
+		}
+		if line != "" || len(eventLines) == 0 {
+			continue
+		}
+
+		event := strings.TrimSpace(strings.Join(eventLines, "\n"))
+		eventLines = eventLines[:0]
+		if event == "[DONE]" {
+			return output.String(), nil
+		}
+		if event == "" {
+			continue
+		}
+		var chunk chatCompletionResponse
+		if err := json.Unmarshal([]byte(event), &chunk); err != nil {
+			return "", fmt.Errorf("解析审核模型流式响应失败: %w", err)
+		}
+		if chunk.Error != nil {
+			return "", fmt.Errorf("审核模型流式响应包含错误信息: %s", chunk.Error.Message)
+		}
+		for _, choice := range chunk.Choices {
+			if choice.Index != 0 {
+				continue
+			}
+			output.WriteString(choice.Delta.Content)
+			if choice.FinishReason != "" {
+				if choice.FinishReason != "stop" {
+					return "", fmt.Errorf("审核模型流式生成未正常完成: %s", choice.FinishReason)
+				}
+				finished = true
+			}
+		}
+	}
+
+	if err := scanner.Err(); err != nil {
+		return "", fmt.Errorf("读取审核模型流式响应失败: %w", err)
+	}
+	if !finished {
+		return "", errors.New("审核模型流式响应提前结束")
+	}
+	return output.String(), nil
 }
 
 func buildModerationInstructions() string {
@@ -242,7 +330,7 @@ func buildModerationPrompt(task *model.AuditTask, rules []model.AuditRule) strin
 	)
 }
 
-func extractChatCompletionText(respBody []byte, response arkChatCompletionResponse) (string, error) {
+func extractChatCompletionText(respBody []byte, response chatCompletionResponse) (string, error) {
 	if response.Error != nil && strings.TrimSpace(response.Error.Message) != "" {
 		return "", fmt.Errorf("审核模型响应包含错误信息: %s", response.Error.Message)
 	}

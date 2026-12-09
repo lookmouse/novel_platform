@@ -544,7 +544,7 @@ onMounted(() => {
                   </div>
                   <div class="config-stat-card">
                     <span>模型接入</span>
-                    <small>语义审核通过 `svc_audit` 的 DeepSeek API 配置接入，模型名称和超时都做成环境变量可调。</small>
+                    <small>语义审核使用 OpenAI 兼容接口，服务地址、模型 ID 和超时由审核服务的环境变量指定。</small>
                   </div>
                 </div>
 

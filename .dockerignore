@@ -1,6 +1,9 @@
 # 忽略所有数据库数据
 database/
 
+# 凭据由 Compose 在运行容器时注入
+secret_value.env
+
 # 忽略所有前端代码（后端构建不需要）
 web/
 

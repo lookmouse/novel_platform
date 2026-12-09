@@ -17,7 +17,7 @@
 本次采用的是“双阶段审核架构”：
 
 - 第 1 阶段：Go 本地规则引擎
-- 第 2 阶段：DeepSeek `Chat Completions API`
+- 第 2 阶段使用环境变量指定的 OpenAI 兼容 Chat Completions API
 - 模型：默认接入 `deepseek-chat`
 - 规则存储：MySQL JSON
 - 任务调度：`svc_audit` 内部 Worker
@@ -261,25 +261,23 @@ Worker 每轮都会读取最新配置并换算为处理间隔，所以后台改�
 3. 自动审核 Worker 按配置速率拉取待审核任务
 4. 规则引擎优先判断
 5. 若规则命中，直接驳回并记录命中的规则模板与关键词
-6. 若规则未命中，提交给 DeepSeek 模型做语义审核
+6. 若规则未命中，提交给环境变量指定的模型做语义审核
 7. 模型返回 `pass/reject + reason`
 8. `svc_audit` 更新原 `audit_tasks`
 9. 审核结果继续走 `audit_result_exchange`
 10. `svc_content` 与 `svc_user` 按原链路处理内容状态与通知
 
-## 9. DeepSeek 接入方式
+## 9. 语义审核 API 配置
 
-`svc_audit` 通过 DeepSeek `Chat Completions API` 做语义审核，默认读取以下环境变量：
+`svc_audit` 通过 OpenAI 兼容的 Chat Completions API 做语义审核。在 `secret_value.env` 中填写同一个平台提供的三个值。
 
-- `DEEPSEEK_API_KEY`
-- `DEEPSEEK_BASE_URL`，默认 `https://api.deepseek.com`
-- `DEEPSEEK_AUDIT_MODEL`，默认 `deepseek-chat`
-- `DEEPSEEK_AUDIT_TIMEOUT_SECONDS`
+- `AUDIT_BASE_URL` 填 API 基础地址，例如 `https://relay.example.com/v1`。服务会在末尾追加 `/chat/completions`。
+- `AUDIT_MODEL` 填平台列出的模型 ID。
+- `AUDIT_API_KEY` 填该平台签发的 API 密钥。
+- `AUDIT_STREAM` 可选，默认关闭。只接受流式请求的中转平台需要设为 `true`，服务会合并响应片段后再解析审核结论。
+- `AUDIT_TIMEOUT_SECONDS` 可选，默认 45 秒。
 
-说明：
-
-- 代码默认使用 `deepseek-chat`
-- 如果你的 DeepSeek 项目里模型别名不同，只需要改环境变量，不需要改审核逻辑
+中转接口和所选模型需要支持 `response_format` 的 `json_object` 模式。上述三个必填项全部为空时，服务继续兼容原有的 `DEEPSEEK_*` 和 `ARK_*` 配置。更新环境变量后，重建 `svc_audit` 容器以应用配置。
 
 ## 10. 风险与兜底
 
@@ -304,7 +302,7 @@ Worker 每轮都会读取最新配置并换算为处理间隔，所以后台改�
 - `services/svc_audit/service/evaluator.go`
   - 规则引擎命中时，驳回原因带上规则模板和命中关键词
 - `services/svc_audit/service/model_moderator.go`
-  - 新增 DeepSeek 语义审核器
+  - 新增基于 OpenAI 兼容接口的语义审核器
 - `services/svc_audit/service/audit_task.go`
   - 自动审核改为“规则先审，模型再审”
 
