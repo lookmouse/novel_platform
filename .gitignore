@@ -6,3 +6,6 @@
 /tmp_thesis_format
 /jmeter.log
 /tools
+.DS_Store
+pkg/.DS_Store
+services/.DS_Store
